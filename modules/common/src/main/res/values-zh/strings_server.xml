@@ -75,4 +75,11 @@
     <string name="server_explore_shuffle">换一批</string>
     <string name="server_explore_random_desc">从服务器曲库随机抽取 %1$d 首单曲</string>
     <string name="server_explore_history_note">最近播放与常听专辑来自服务器的播放记录。</string>
+    <string name="server_tab_starred">已标星</string>
+    <string name="server_search_starred_hint">搜索已标星的歌曲、专辑或歌手</string>
+    <string name="server_starred_empty">此服务器暂无已标星内容</string>
+    <string name="server_star_add">服务器标星</string>
+    <string name="server_star_remove">取消服务器标星</string>
+    <string name="server_star_added">已在服务器标星</string>
+    <string name="server_star_removed">已取消服务器标星</string>
 </resources>

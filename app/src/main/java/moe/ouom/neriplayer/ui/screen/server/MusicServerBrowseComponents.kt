@@ -110,6 +110,7 @@ internal fun ServerLibraryTabs(category: ServerLibraryCategory, onSelect: (Serve
             ServerLibraryCategory.ALBUMS -> CoreCommonR.string.server_tab_albums
             ServerLibraryCategory.SONGS -> CoreCommonR.string.server_tab_songs
             ServerLibraryCategory.ARTISTS -> CoreCommonR.string.server_tab_artists
+            ServerLibraryCategory.STARRED -> CoreCommonR.string.server_tab_starred
         })
     }
     if (NeriDesign.isClean) {

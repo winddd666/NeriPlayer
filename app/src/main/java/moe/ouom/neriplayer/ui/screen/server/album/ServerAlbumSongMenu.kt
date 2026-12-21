@@ -6,11 +6,13 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.StarOutline
 import moe.ouom.neriplayer.ui.component.overlay.DropdownMenu
 import moe.ouom.neriplayer.ui.component.overlay.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -45,7 +47,10 @@ internal fun ServerAlbumSongMenu(
     onDownload: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onPlayNext: () -> Unit = { PlayerManager.addToQueueNext(song) },
-    onAddToQueue: () -> Unit = { PlayerManager.addToQueueEnd(song) }
+    onAddToQueue: () -> Unit = { PlayerManager.addToQueueEnd(song) },
+    serverStarred: Boolean = false,
+    serverStarBusy: Boolean = false,
+    onToggleServerStar: (() -> Unit)? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
     val clipboard = LocalClipboard.current
@@ -74,6 +79,14 @@ internal fun ServerAlbumSongMenu(
                 enabled = !favoriteBusy,
                 onClick = { expanded = false; onFavorite() }
             )
+            if (onToggleServerStar != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (serverStarred) CoreCommonR.string.server_star_remove else CoreCommonR.string.server_star_add)) },
+                    leadingIcon = { Icon(if (serverStarred) Icons.Filled.Star else Icons.Outlined.StarOutline, null) },
+                    enabled = !serverStarBusy,
+                    onClick = { expanded = false; onToggleServerStar() }
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(CoreCommonR.string.playlist_add_to)) },
                 leadingIcon = { Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, null) },
@@ -105,7 +118,10 @@ internal fun ServerAlbumCollectionMenu(
     onDownloadAll: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onRefresh: () -> Unit,
-    onDownloads: () -> Unit
+    onDownloads: () -> Unit,
+    albumStarred: Boolean = false,
+    albumStarBusy: Boolean = false,
+    onToggleAlbumStar: (() -> Unit)? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -113,6 +129,14 @@ internal fun ServerAlbumCollectionMenu(
             Icon(Icons.Filled.MoreVert, stringResource(CoreCommonR.string.cd_more_actions))
         }
         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
+            if (onToggleAlbumStar != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (albumStarred) CoreCommonR.string.server_star_remove else CoreCommonR.string.server_star_add)) },
+                    leadingIcon = { Icon(if (albumStarred) Icons.Filled.Star else Icons.Outlined.StarOutline, null) },
+                    enabled = !albumStarBusy,
+                    onClick = { expanded = false; onToggleAlbumStar() }
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(CoreCommonR.string.download_to_local)) },
                 leadingIcon = { Icon(Icons.Outlined.Download, null) },

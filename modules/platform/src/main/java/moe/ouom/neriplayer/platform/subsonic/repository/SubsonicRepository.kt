@@ -65,12 +65,15 @@ class SubsonicRepository(val accounts: SubsonicAccounts, private val client: Sub
             albumId ?: query.trim(), offset, size)
     }
 
-    fun catalogKey(profileId: String, category: ServerLibraryCategory): ServerBrowseKey =
-        browseKey(profileId, size = CATALOG_PAGE_SIZE, category = category).copy(kind = when (category) {
-            ServerLibraryCategory.ALBUMS -> "catalog-albums"
-            ServerLibraryCategory.SONGS -> "catalog-songs"
-            ServerLibraryCategory.ARTISTS -> "catalog-artists"
-        })
+    fun catalogKey(profileId: String, category: ServerLibraryCategory): ServerBrowseKey = when (category) {
+        ServerLibraryCategory.STARRED -> starredKey(profileId)
+        ServerLibraryCategory.ALBUMS -> browseKey(profileId, size = CATALOG_PAGE_SIZE, category = category).copy(kind = "catalog-albums")
+        ServerLibraryCategory.SONGS -> browseKey(profileId, size = CATALOG_PAGE_SIZE, category = category).copy(kind = "catalog-songs")
+        ServerLibraryCategory.ARTISTS -> browseKey(profileId, size = CATALOG_PAGE_SIZE, category = category).copy(kind = "catalog-artists")
+    }
+
+    fun starredKey(profileId: String): ServerBrowseKey =
+        browseKey(profileId, size = 0, category = ServerLibraryCategory.STARRED).copy(kind = "starred")
 
     fun artistAlbumsKey(profileId: String, artistId: String): ServerBrowseKey =
         browseKey(profileId, size = CATALOG_PAGE_SIZE).copy(kind = "artist", value = artistId)
@@ -103,6 +106,7 @@ class SubsonicRepository(val accounts: SubsonicAccounts, private val client: Sub
                     ServerBrowsePage(songs = songs, artistArtwork = artwork)
                 }
                 ServerLibraryCategory.ARTISTS -> ServerBrowsePage(artists = fetchArtists(profileId))
+                ServerLibraryCategory.STARRED -> fetchStarred(profileId)
             }
             requireRevision(key)
             NPLogger.i(TAG, "服务器目录加载完成: category=$category, force=$refresh, albums=${page.albums.size}, songs=${page.songs.size}, artists=${page.artists.size}")
@@ -264,6 +268,30 @@ class SubsonicRepository(val accounts: SubsonicAccounts, private val client: Sub
         call(ref.profileId, "getSong", mapOf("id" to ref.songId)).requiredEntity("song", ref.songId)
 
     suspend fun song(ref: ServerSongRef): SongItem = mapSong(ref.profileId, fetchSong(ref))
+
+    suspend fun starred(profileId: String, force: Boolean = false): ServerBrowsePage =
+        catalog(profileId, ServerLibraryCategory.STARRED, force)
+
+    /** Explicit Subsonic star/unstar (`star.view` / `unstar.view`). Invalidates starred snapshot on success. */
+    suspend fun setStarred(target: ServerStarTarget, starred: Boolean) {
+        accounts.load()
+        val key = starredKey(target.profileId)
+        call(target.profileId, if (starred) "star" else "unstar", mapOf(target.paramKey to target.itemId))
+        NPLogger.i(TAG, "服务器标星已更新: starred=$starred, kind=${target.logKind}")
+        browseCache.invalidate(key)
+    }
+
+    private suspend fun fetchStarred(profileId: String): ServerBrowsePage {
+        val container = call(profileId, "getStarred2").requiredCollection("starred2")
+        val songRows = container.collectionRows("song")
+        val profile = accounts.profile(profileId) ?: throw SubsonicException.accountUnavailable()
+        return ServerBrowsePage(
+            albums = container.collectionRows("album").map { mapAlbum(profileId, it) }.distinctBy { it.id },
+            songs = songRows.map { mapSong(profileId, it) }.distinctBy { requireNotNull(ServerSongRef.from(it)).songId },
+            artists = container.collectionRows("artist").map { mapArtist(profileId, it) }.distinctBy { it.id },
+            artistArtwork = songArtistArtwork(profile, songRows)
+        )
+    }
 
     /** Best-effort Subsonic play history submission (`scrobble.view`). */
     suspend fun scrobble(ref: ServerSongRef, timeMs: Long? = null, submission: Boolean = true) {

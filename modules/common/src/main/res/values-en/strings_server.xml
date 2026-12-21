@@ -75,4 +75,11 @@
     <string name="server_explore_shuffle">Shuffle again</string>
     <string name="server_explore_random_desc">%1$d random songs shuffled from this server</string>
     <string name="server_explore_history_note">Recent and frequent albums use listening history recorded by the server.</string>
+    <string name="server_tab_starred">Starred</string>
+    <string name="server_search_starred_hint">Search starred songs, albums or artists</string>
+    <string name="server_starred_empty">No starred items on this server</string>
+    <string name="server_star_add">Star on server</string>
+    <string name="server_star_remove">Unstar on server</string>
+    <string name="server_star_added">Starred on server</string>
+    <string name="server_star_removed">Removed star on server</string>
 </resources>

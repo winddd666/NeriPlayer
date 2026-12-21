@@ -3,6 +3,7 @@ package moe.ouom.neriplayer.ui.screen.server.artist
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -14,11 +15,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -29,6 +33,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -37,6 +42,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -47,10 +53,13 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.common.R as CoreCommonR
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerAlbum
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerArtist
+import moe.ouom.neriplayer.ui.feedback.NeriOverlaySnackbarHost
+import moe.ouom.neriplayer.ui.feedback.showNeriSnackbar
 import moe.ouom.neriplayer.ui.haptic.HapticIconButton
 import moe.ouom.neriplayer.ui.navigation.LocalMiniPlayerHeight
 import moe.ouom.neriplayer.ui.navigation.NavigationHostPageContentWindowInsets
@@ -62,6 +71,7 @@ import moe.ouom.neriplayer.ui.screen.playlist.PlaylistModernDockedSearchField
 import moe.ouom.neriplayer.ui.screen.playlist.rememberPlaylistSearchResults
 import moe.ouom.neriplayer.ui.screen.server.ServerAlbumRow
 import moe.ouom.neriplayer.ui.screen.server.ServerBrowseMessage
+import moe.ouom.neriplayer.ui.screen.server.serverStarFeedbackRes
 import moe.ouom.neriplayer.ui.viewmodel.server.ServerArtistDetailViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -93,6 +103,9 @@ fun ServerArtistDetailScreen(
     }
     val focusRequester = remember(location) { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
     val keyboard = LocalSoftwareKeyboardController.current
     val autoKeyboard by AppContainer.settingsRepo.autoShowKeyboardFlow.collectAsStateWithLifecycle(false)
     val displayedAlbums = rememberPlaylistSearchResults(query, albums, { listOf(it.name, it.artist) })
@@ -111,7 +124,11 @@ fun ServerArtistDetailScreen(
         }
     }
     Surface(modifier.fillMaxSize(), color = Color.Transparent) {
-        Scaffold(containerColor = Color.Transparent, contentWindowInsets = NavigationHostPageContentWindowInsets, topBar = {
+        Box(Modifier.fillMaxSize()) {
+            Scaffold(
+                containerColor = Color.Transparent,
+                contentWindowInsets = NavigationHostPageContentWindowInsets,
+                topBar = {
             TopAppBar(
                 title = { Text(artist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
@@ -120,6 +137,20 @@ fun ServerArtistDetailScreen(
                     }
                 },
                 actions = {
+                    val artistStarred = visibleState?.artistStarred == true
+                    HapticIconButton(
+                        onClick = {
+                            scope.launch {
+                                snackbar.showNeriSnackbar(resources.getString(serverStarFeedbackRes(vm.toggleArtistStar())))
+                            }
+                        },
+                        enabled = visibleState?.artistStarBusy != true
+                    ) {
+                        Icon(
+                            if (artistStarred) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                            stringResource(if (artistStarred) CoreCommonR.string.server_star_remove else CoreCommonR.string.server_star_add)
+                        )
+                    }
                     HapticIconButton(onClick = { if (showSearch) back() else showSearch = true }) {
                         Icon(Icons.Filled.Search, stringResource(CoreCommonR.string.server_search_artist_albums_hint))
                     }
@@ -144,6 +175,8 @@ fun ServerArtistDetailScreen(
                     focusManager.clearFocus(); keyboard?.hide(); onAlbumClick(album)
                 }, offlineMode = offlineMode, modifier = Modifier.padding(padding), inputState = inputState
             )
+            }
+            NeriOverlaySnackbarHost(hostState = snackbar, bottomPadding = LocalMiniPlayerHeight.current)
         }
     }
 }

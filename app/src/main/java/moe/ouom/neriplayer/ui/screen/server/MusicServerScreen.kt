@@ -38,9 +38,11 @@ import moe.ouom.neriplayer.data.local.playlist.launchLocalPlaylistMutation
 import moe.ouom.neriplayer.data.local.playlist.system.FavoritesPlaylist
 import moe.ouom.neriplayer.data.local.playlist.system.LocalFilesPlaylist
 import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.data.model.server.ServerSongRef
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerLibraryCategory
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerAlbum
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerArtist
+import moe.ouom.neriplayer.platform.subsonic.repository.ServerStarTarget
 import moe.ouom.neriplayer.ui.component.download.BatchDownloadManagerSheet
 import moe.ouom.neriplayer.ui.component.overlay.SheetNavigationEventBridge
 import moe.ouom.neriplayer.ui.component.overlay.SheetNavigationEventForwarding
@@ -161,22 +163,15 @@ fun MusicServerScreen(
         val key = song.stableKey()
         if (key in busyFavorites) return
         busyFavorites = busyFavorites + key
-        scope.launchLocalPlaylistMutation(
-            operation = "toggleServerSongFavorite",
-            onResult = { result ->
-                busyFavorites = busyFavorites - key
-                scope.launch {
-                    snackbar.showNeriSnackbar(resources.getString(result.fold(
-                        onSuccess = { added -> if (added) CoreCommonR.string.favorite_added else CoreCommonR.string.favorite_removed },
-                        onFailure = { CoreCommonR.string.server_action_failed }
-                    )))
-                }
-            }
-        ) {
-            val wasFavorite = FavoritesPlaylist.firstOrNull(repository.playlists.value, context)
-                ?.songs?.any { it.sameIdentityAs(song) } == true
-            if (wasFavorite) repository.removeFromFavorites(song) else repository.addToFavorites(song)
-            !wasFavorite
+        toggleServerSongFavorite(context, resources, scope, repository, snackbar, song) {
+            busyFavorites = busyFavorites - key
+        }
+    }
+    fun toggleServerStar(song: SongItem) {
+        val ref = ServerSongRef.from(song) ?: return
+        scope.launch {
+            val result = vm.toggleStar(ServerStarTarget.Song(ref), ref.songId in state.starredSongIds)
+            snackbar.showNeriSnackbar(resources.getString(serverStarFeedbackRes(result)))
         }
     }
     BackHandler(selectionMode || state.query.isNotBlank()) {
@@ -267,6 +262,7 @@ fun MusicServerScreen(
                                 ServerLibraryCategory.ALBUMS -> CoreCommonR.string.server_search_albums_hint
                                 ServerLibraryCategory.SONGS -> CoreCommonR.string.server_search_songs_hint
                                 ServerLibraryCategory.ARTISTS -> CoreCommonR.string.server_search_artists_hint
+                                ServerLibraryCategory.STARRED -> CoreCommonR.string.server_search_starred_hint
                             }),
                             onQueryChange = vm::editQuery,
                             onSearch = { vm.search(state.inputQuery); keyboard?.hide() },
@@ -296,6 +292,7 @@ fun MusicServerScreen(
                             }
                             itemsIndexed(songs, key = { _, song -> "song:${song.stableKey()}" }) { index, song ->
                                 val key = song.stableKey()
+                                val songId = ServerSongRef.from(song)?.songId
                                 MusicServerSongRow(
                                     song, index + 1, currentSong?.sameIdentityAs(song) == true, playing,
                                     key in favoriteKeys, key in busyFavorites, selectionMode, key in selectedKeys,
@@ -305,7 +302,10 @@ fun MusicServerScreen(
                                     onPlayNext = { PlayerManager.addToQueueNext(song) }, onAddToQueue = { PlayerManager.addToQueueEnd(song) },
                                     onDownload = { downloadSongs(listOf(song)) },
                                     offlineMode = offlineMode,
-                                    downloadPresenceVersion = downloadPresenceVersion
+                                    downloadPresenceVersion = downloadPresenceVersion,
+                                    serverStarred = songId != null && songId in state.starredSongIds,
+                                    serverStarBusy = songId != null && "song:$songId" in state.busyStarKeys,
+                                    onToggleServerStar = if (songId != null) ({ toggleServerStar(song) }) else null
                                 )
                             }
                         }
@@ -315,14 +315,24 @@ fun MusicServerScreen(
                         ServerLibraryCategory.ARTISTS -> items(state.artists, key = { "artist:${it.id}" }) { artist ->
                             ServerArtistRow(artist, offlineMode = offlineMode) { onArtistClick(artist) }
                         }
+                        ServerLibraryCategory.STARRED -> musicServerStarredItems(
+                            state, songs, selectedSongs.size, selectionMode, selectedKeys, favoriteKeys,
+                            busyFavorites, downloadedKeys, currentSong, playing, offlineMode, downloadPresenceVersion,
+                            ::playSongs, { exportSongs = it }, ::downloadSongs, { enterSelection() }, ::selectAll,
+                            ::select, ::toggleFavorite, ::toggleServerStar, onAlbumClick, onArtistClick
+                        )
                     }
                     val empty = when (state.category) {
                         ServerLibraryCategory.ALBUMS -> state.albums.isEmpty()
                         ServerLibraryCategory.SONGS -> songs.isEmpty()
                         ServerLibraryCategory.ARTISTS -> state.artists.isEmpty()
+                        ServerLibraryCategory.STARRED -> songs.isEmpty() && state.albums.isEmpty() && state.artists.isEmpty()
                     }
                     if (!state.loading && state.error == null && empty) item(key = "empty") {
-                        ServerBrowseMessage(stringResource(CoreCommonR.string.server_no_results))
+                        val emptyMessage = if (state.category == ServerLibraryCategory.STARRED && state.query.isBlank()) {
+                            CoreCommonR.string.server_starred_empty
+                        } else CoreCommonR.string.server_no_results
+                        ServerBrowseMessage(stringResource(emptyMessage))
                     }
                 }
             }
@@ -334,25 +344,39 @@ fun MusicServerScreen(
         BatchDownloadManagerSheet(downloadTasks = tasks, onDismiss = { showDownloadManager = false })
     }
     exportSongs?.takeIf { it.isNotEmpty() }?.let { snapshot ->
-        PlaylistExportSheet(
-            title = stringResource(CoreCommonR.string.playlist_add_to),
-            playlists = playlists.filterNot { LocalFilesPlaylist.isSystemPlaylist(it, context) }, selectedCount = snapshot.size,
-            onDismissRequest = { exportSongs = null }, createActionLabel = stringResource(CoreCommonR.string.playlist_create_and_add),
-            confirmationTitle = stringResource(CoreCommonR.string.server_add_playlist_confirm_title),
-            confirmationMessage = { name -> resources.getQuantityString(
-                CoreCommonR.plurals.server_add_playlist_confirm_message, snapshot.size, snapshot.size, name
-            ) },
-            confirmActionLabel = stringResource(CoreCommonR.string.server_add_playlist_confirm_action),
-            onCreateAndExport = { name -> scope.launchLocalPlaylistMutation(
-                operation = "createPlaylistFromServer",
-                onResult = { scope.showPlaylistBatchExportCreatedResult(context, snackbar, repository, it) }
-            ) { repository.createPlaylistWithSongs(name, snapshot) } },
-            onExportToPlaylist = { playlist -> scope.launchLocalPlaylistMutation(
-                operation = "addServerSongsToPlaylist",
-                onResult = { scope.showPlaylistBatchExportAddedResult(context, snackbar, repository, playlist.id, playlist.name, it) }
-            ) { repository.addSongsToPlaylistWithResult(playlist.id, snapshot) } }
-        )
+        ServerPlaylistExportHost(snapshot, playlists, repository, snackbar, scope, onDismiss = { exportSongs = null })
     }
+}
+
+@Composable
+private fun ServerPlaylistExportHost(
+    snapshot: List<SongItem>,
+    playlists: List<moe.ouom.neriplayer.data.model.playlist.LocalPlaylist>,
+    repository: LocalPlaylistRepository,
+    snackbar: SnackbarHostState,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    PlaylistExportSheet(
+        title = stringResource(CoreCommonR.string.playlist_add_to),
+        playlists = playlists.filterNot { LocalFilesPlaylist.isSystemPlaylist(it, context) }, selectedCount = snapshot.size,
+        onDismissRequest = onDismiss, createActionLabel = stringResource(CoreCommonR.string.playlist_create_and_add),
+        confirmationTitle = stringResource(CoreCommonR.string.server_add_playlist_confirm_title),
+        confirmationMessage = { name -> resources.getQuantityString(
+            CoreCommonR.plurals.server_add_playlist_confirm_message, snapshot.size, snapshot.size, name
+        ) },
+        confirmActionLabel = stringResource(CoreCommonR.string.server_add_playlist_confirm_action),
+        onCreateAndExport = { name -> scope.launchLocalPlaylistMutation(
+            operation = "createPlaylistFromServer",
+            onResult = { scope.showPlaylistBatchExportCreatedResult(context, snackbar, repository, it) }
+        ) { repository.createPlaylistWithSongs(name, snapshot) } },
+        onExportToPlaylist = { playlist -> scope.launchLocalPlaylistMutation(
+            operation = "addServerSongsToPlaylist",
+            onResult = { scope.showPlaylistBatchExportAddedResult(context, snackbar, repository, playlist.id, playlist.name, it) }
+        ) { repository.addSongsToPlaylistWithResult(playlist.id, snapshot) } }
+    )
 }
 
 @Composable

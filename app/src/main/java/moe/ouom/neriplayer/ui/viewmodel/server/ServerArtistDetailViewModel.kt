@@ -12,6 +12,7 @@ import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.platform.subsonic.api.subsonicErrorMessageRes
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerAlbum
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerArtist
+import moe.ouom.neriplayer.platform.subsonic.repository.ServerStarTarget
 import moe.ouom.neriplayer.platform.subsonic.repository.SubsonicRepository
 import moe.ouom.neriplayer.common.R as CoreCommonR
 
@@ -20,7 +21,9 @@ data class ServerArtistDetailState(
     val revision: Long? = null,
     val albums: List<ServerAlbum> = emptyList(),
     val loading: Boolean = false,
-    val error: Int? = null
+    val error: Int? = null,
+    val artistStarred: Boolean = false,
+    val artistStarBusy: Boolean = false
 )
 
 class ServerArtistDetailViewModel(
@@ -29,6 +32,7 @@ class ServerArtistDetailViewModel(
     private val mutableState = MutableStateFlow(ServerArtistDetailState())
     val state = mutableState.asStateFlow()
     private var request: Job? = null
+    private var starredRequest: Job? = null
     private var accountsRequest: Job? = null
     private var version = 0L
     private var accountsReady = false
@@ -62,6 +66,7 @@ class ServerArtistDetailViewModel(
             mutableState.value = state.value.copy(artist = artist)
         } else {
             request?.cancel()
+            starredRequest?.cancel()
             version++
             mutableState.value = ServerArtistDetailState(artist = artist, loading = true)
         }
@@ -102,17 +107,20 @@ class ServerArtistDetailViewModel(
         if (profile == null) {
             NPLogger.w("ServerArtistDetail", "Server account no longer available: profile=${artist.profileId}, artist=${artist.id}")
             request?.cancel()
+            starredRequest?.cancel()
             version++
             mutableState.value = snapshot.copy(
                 revision = null, albums = emptyList(), loading = false,
-                error = CoreCommonR.string.server_unavailable
+                error = CoreCommonR.string.server_unavailable, artistStarred = false
             )
         } else if (snapshot.revision != profile.revision) {
             request?.cancel()
+            starredRequest?.cancel()
             version++
             mutableState.value = snapshot.copy(
                 artist = artist.copy(fallbackCoverUrl = null),
-                revision = profile.revision, albums = emptyList(), loading = true, error = null
+                revision = profile.revision, albums = emptyList(), loading = true, error = null,
+                artistStarred = false
             )
             load(force = false)
         }
@@ -126,8 +134,10 @@ class ServerArtistDetailViewModel(
             return
         }
         request?.cancel()
+        starredRequest?.cancel()
         val requestVersion = ++version
         mutableState.value = state.value.copy(revision = revision, loading = true, error = null)
+        starredRequest = viewModelScope.launch { loadStarred(artist, revision, requestVersion, force) }
         request = viewModelScope.launch {
             try {
                 val key = repository.artistAlbumsKey(artist.profileId, artist.id)
@@ -152,6 +162,40 @@ class ServerArtistDetailViewModel(
                 if (!isCurrent(requestVersion, artist, revision)) return@launch
                 mutableState.value = state.value.copy(loading = false, error = subsonicErrorMessageRes(error))
             }
+        }
+    }
+
+    private suspend fun loadStarred(artist: ServerArtist, revision: Long, requestVersion: Long, force: Boolean) {
+        try {
+            val page = repository.starred(artist.profileId, force)
+            if (!isCurrent(requestVersion, artist, revision)) return
+            mutableState.value = state.value.copy(artistStarred = page.artists.any { it.id == artist.id })
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            NPLogger.fallback("ServerArtistDetail", "Load starred state failed: artist=${artist.id}", error)
+        }
+    }
+
+    suspend fun toggleArtistStar(): Result<Boolean> {
+        val snapshot = state.value
+        val artist = snapshot.artist ?: return Result.failure(IllegalStateException("No artist loaded"))
+        if (snapshot.artistStarBusy) return Result.failure(IllegalStateException("Star mutation in progress"))
+        val next = !snapshot.artistStarred
+        mutableState.value = snapshot.copy(artistStarBusy = true)
+        return try {
+            repository.setStarred(ServerStarTarget.Artist(artist.profileId, artist.id), next)
+            if (state.value.artist?.profileId == artist.profileId && state.value.artist?.id == artist.id) {
+                mutableState.value = state.value.copy(artistStarred = next)
+            }
+            Result.success(next)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            NPLogger.w("ServerArtistDetail", "Toggle artist star failed: artist=${artist.id}, next=$next", error)
+            Result.failure(error)
+        } finally {
+            mutableState.value = state.value.copy(artistStarBusy = false)
         }
     }
 

@@ -45,6 +45,7 @@ import moe.ouom.neriplayer.data.local.playlist.LocalPlaylistRepository
 import moe.ouom.neriplayer.data.local.playlist.launchLocalPlaylistMutation
 import moe.ouom.neriplayer.data.local.playlist.system.FavoritesPlaylist
 import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.data.model.server.ServerSongRef
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerAlbum
 import moe.ouom.neriplayer.ui.component.download.BatchDownloadManagerSheet
 import moe.ouom.neriplayer.ui.component.playlist.PlaylistSelectionActions
@@ -63,6 +64,8 @@ import moe.ouom.neriplayer.ui.screen.playlist.detail.PlaylistModernDetailSearch
 import moe.ouom.neriplayer.ui.screen.playlist.detail.PlaylistModernSongRow
 import moe.ouom.neriplayer.ui.screen.server.ServerBrowseMessage
 import moe.ouom.neriplayer.ui.screen.server.resolveServerDisplaySongs
+import moe.ouom.neriplayer.ui.screen.server.serverStarFeedbackRes
+import moe.ouom.neriplayer.ui.screen.server.toggleServerSongFavorite
 import moe.ouom.neriplayer.ui.viewmodel.server.ServerAlbumDetailViewModel
 import moe.ouom.neriplayer.util.format.formatTotalDuration
 import moe.ouom.neriplayer.util.search.playlistSearchValues
@@ -151,22 +154,8 @@ fun ServerAlbumDetailScreen(
         val key = song.stableKey()
         if (key in busyFavorites) return
         busyFavorites = busyFavorites + key
-        scope.launchLocalPlaylistMutation(
-            operation = "toggleServerAlbumFavorite",
-            onResult = { result ->
-                busyFavorites = busyFavorites - key
-                scope.launch {
-                    snackbar.showNeriSnackbar(resources.getString(result.fold(
-                        onSuccess = { if (it) CoreCommonR.string.favorite_added else CoreCommonR.string.favorite_removed },
-                        onFailure = { CoreCommonR.string.server_action_failed }
-                    )))
-                }
-            }
-        ) {
-            val saved = FavoritesPlaylist.firstOrNull(repository.playlists.value, context)
-                ?.songs?.any { it.sameIdentityAs(song) } == true
-            if (saved) repository.removeFromFavorites(song) else repository.addToFavorites(song)
-            !saved
+        toggleServerSongFavorite(context, resources, scope, repository, snackbar, song) {
+            busyFavorites = busyFavorites - key
         }
     }
     val focusManager = LocalFocusManager.current
@@ -199,7 +188,13 @@ fun ServerAlbumDetailScreen(
             ServerAlbumCollectionMenu(
                 canUseSongs = allSongs.isNotEmpty(), refreshing = state.loading,
                 onDownloadAll = { download(allSongs) }, onAddToPlaylist = { exportSongs = allSongs },
-                onRefresh = vm::retry, onDownloads = { showDownloads = true }
+                onRefresh = vm::retry, onDownloads = { showDownloads = true },
+                albumStarred = state.albumStarred, albumStarBusy = state.albumStarBusy,
+                onToggleAlbumStar = {
+                    scope.launch {
+                        snackbar.showNeriSnackbar(resources.getString(serverStarFeedbackRes(vm.toggleAlbumStar())))
+                    }
+                }
             )
         },
         selectionActions = {
@@ -231,23 +226,25 @@ fun ServerAlbumDetailScreen(
         content = {
             itemsIndexed(songs, key = { _, song -> song.stableKey() }, contentType = { _, _ -> "local_playlist_song" }) { index, song ->
                 val key = song.stableKey()
-                PlaylistModernSongRow(
+                ServerAlbumSongRow(
                     song, index, album.coverUrl, offlineMode, selectionMode, key in selectedKeys,
                     current.contains(song), playing, key in downloadedKeys, presenceVersion,
+                    favorites.contains(song), key in busyFavorites, state.starredSongIds, state.busyStarSongIds,
                     onClick = {
                         if (selectionMode) toggleSelection(song)
                         else albumIndex.queueIndices[key]?.let { onSongClick(allSongs, it) }
                     },
                     onLongClick = { selectionMode = true; toggleSelection(song) },
-                    onToggleSelection = { toggleSelection(song) }
-                ) {
-                    if (selectionMode) Spacer(Modifier.size(40.dp))
-                    else ServerAlbumSongMenu(
-                        song, favorites.contains(song), key in busyFavorites, key in downloadedKeys,
-                        onFavorite = { favorite(song) }, onDownload = { download(listOf(song)) },
-                        onAddToPlaylist = { exportSongs = listOf(song) }
-                    )
-                }
+                    onToggleSelection = { toggleSelection(song) },
+                    onFavorite = { favorite(song) },
+                    onDownload = { download(listOf(song)) },
+                    onAddToPlaylist = { exportSongs = listOf(song) },
+                    onToggleServerStar = {
+                        scope.launch {
+                            snackbar.showNeriSnackbar(resources.getString(serverStarFeedbackRes(vm.toggleSongStar(song))))
+                        }
+                    }
+                )
             }
             if (state.error != null) item(key = "album-error") {
                 ServerBrowseMessage(stringResource(requireNotNull(state.error)), error = true, onRetry = vm::retry)
@@ -266,6 +263,49 @@ fun ServerAlbumDetailScreen(
             }
         }
     )
+}
+
+@Composable
+private fun ServerAlbumSongRow(
+    song: SongItem,
+    index: Int,
+    coverUrl: String?,
+    offlineMode: Boolean,
+    selectionMode: Boolean,
+    selected: Boolean,
+    current: Boolean,
+    playing: Boolean,
+    downloaded: Boolean,
+    presenceVersion: Int,
+    favorite: Boolean,
+    favoriteBusy: Boolean,
+    starredSongIds: Set<String>,
+    busyStarSongIds: Set<String>,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onToggleSelection: () -> Unit,
+    onFavorite: () -> Unit,
+    onDownload: () -> Unit,
+    onAddToPlaylist: () -> Unit,
+    onToggleServerStar: () -> Unit
+) {
+    PlaylistModernSongRow(
+        song, index, coverUrl, offlineMode, selectionMode, selected,
+        current, playing, downloaded, presenceVersion,
+        onClick = onClick, onLongClick = onLongClick, onToggleSelection = onToggleSelection
+    ) {
+        if (selectionMode) Spacer(Modifier.size(40.dp))
+        else {
+            val songId = ServerSongRef.from(song)?.songId
+            ServerAlbumSongMenu(
+                song, favorite, favoriteBusy, downloaded,
+                onFavorite = onFavorite, onDownload = onDownload, onAddToPlaylist = onAddToPlaylist,
+                serverStarred = songId != null && songId in starredSongIds,
+                serverStarBusy = songId != null && songId in busyStarSongIds,
+                onToggleServerStar = if (songId != null) onToggleServerStar else null
+            )
+        }
+    }
 }
 
 @Composable

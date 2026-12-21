@@ -11,12 +11,14 @@ import kotlinx.coroutines.launch
 import moe.ouom.neriplayer.common.logging.NPLogger
 import moe.ouom.neriplayer.core.di.AppContainer
 import moe.ouom.neriplayer.data.model.SongItem
+import moe.ouom.neriplayer.data.model.server.ServerSongRef
 import moe.ouom.neriplayer.platform.subsonic.api.subsonicErrorMessageRes
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerAlbum
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerArtist
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerBrowsePage
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerBrowseKey
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerLibraryCategory
+import moe.ouom.neriplayer.platform.subsonic.repository.ServerStarTarget
 import moe.ouom.neriplayer.platform.subsonic.repository.SubsonicRepository
 import moe.ouom.neriplayer.common.R as CoreCommonR
 
@@ -37,7 +39,11 @@ data class MusicServerState(
     val accountsLoading: Boolean = false,
     val accountsError: Int? = null,
     val savedAtMs: Long = 0L,
-    val loaded: Boolean = false
+    val loaded: Boolean = false,
+    val starredSongIds: Set<String> = emptySet(),
+    val starredAlbumIds: Set<String> = emptySet(),
+    val starredArtistIds: Set<String> = emptySet(),
+    val busyStarKeys: Set<String> = emptySet()
 )
 
 internal fun musicServerListPositionKey(location: String, showTitle: Boolean): String =
@@ -80,11 +86,29 @@ internal fun musicServerListItemKeys(
         }
         ServerLibraryCategory.ALBUMS -> state.albums.forEach { add("album:${it.id}") }
         ServerLibraryCategory.ARTISTS -> state.artists.forEach { add("artist:${it.id}") }
+        ServerLibraryCategory.STARRED -> {
+            if (songKeys.isNotEmpty()) {
+                if (!selectionMode) {
+                    add("starred-songs-header")
+                    add("song-actions")
+                }
+                songKeys.forEach { add("song:$it") }
+            }
+            if (!selectionMode && state.albums.isNotEmpty()) {
+                add("starred-albums-header")
+                state.albums.forEach { add("album:${it.id}") }
+            }
+            if (!selectionMode && state.artists.isNotEmpty()) {
+                add("starred-artists-header")
+                state.artists.forEach { add("artist:${it.id}") }
+            }
+        }
     }
     val empty = when (state.category) {
         ServerLibraryCategory.ALBUMS -> state.albums.isEmpty()
         ServerLibraryCategory.SONGS -> songKeys.isEmpty()
         ServerLibraryCategory.ARTISTS -> state.artists.isEmpty()
+        ServerLibraryCategory.STARRED -> songKeys.isEmpty() && state.albums.isEmpty() && state.artists.isEmpty()
     }
     if (!state.loading && state.error == null && empty) add("empty")
 }
@@ -128,7 +152,28 @@ class MusicServerViewModel(
     init {
         reloadAccounts()
         viewModelScope.launch {
-            repository.browseCache.updates.collect { updateArtistArtwork() }
+            repository.browseCache.updates.collect {
+                updateArtistArtwork()
+                syncCachedStarred()
+            }
+        }
+    }
+
+    private suspend fun syncCachedStarred() {
+        val profileId = state.value.profileId ?: return
+        val revision = selectedRevision ?: return
+        val starred = try {
+            repository.cached(repository.starredKey(profileId))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            NPLogger.fallback(TAG, "Cached starred snapshot unavailable", error)
+            return
+        } ?: return
+        mutableState.update { current ->
+            if (revision == selectedRevision && current.profileId == profileId) {
+                current.withStarredIds(starred)
+            } else current
         }
     }
 
@@ -312,12 +357,34 @@ class MusicServerViewModel(
     private fun applyPage(current: MusicServerState, page: ServerBrowsePage): MusicServerState {
         val query = current.query
         fun matches(vararg fields: String) = query.isBlank() || fields.any { it.contains(query, ignoreCase = true) }
-        return current.copy(
+        val updated = current.copy(
             albums = page.albums.filter { matches(it.name, it.artist) },
             songs = page.songs.filter { current.album != null || matches(it.name, it.artist, it.album) },
             artists = page.artists.filter { matches(it.name) },
             hasMore = false, savedAtMs = page.savedAtMs, loaded = true
         )
+        return if (current.category == ServerLibraryCategory.STARRED) updated.withStarredIds(page) else updated
+    }
+
+    suspend fun toggleStar(target: ServerStarTarget, currentlyStarred: Boolean): Result<Boolean> {
+        val busyKey = "${target.logKind}:${target.itemId}"
+        if (busyKey in state.value.busyStarKeys) {
+            return Result.failure(IllegalStateException("Star mutation already in progress"))
+        }
+        val next = !currentlyStarred
+        mutableState.update { it.copy(busyStarKeys = it.busyStarKeys + busyKey) }
+        return try {
+            repository.setStarred(target, next)
+            mutableState.update { current -> applyStarMutation(current, target, next) }
+            Result.success(next)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            NPLogger.w(TAG, "Toggle server star failed: kind=${target.logKind}, next=$next", error)
+            Result.failure(error)
+        } finally {
+            mutableState.update { it.copy(busyStarKeys = it.busyStarKeys - busyKey) }
+        }
     }
 
     suspend fun add(label: String, url: String, username: String, password: String) =
@@ -328,3 +395,35 @@ class MusicServerViewModel(
             subsonicErrorMessageRes(error, accountInput)
     }
 }
+
+private fun MusicServerState.withStarredIds(page: ServerBrowsePage): MusicServerState = copy(
+    starredSongIds = page.songs.mapNotNull { ServerSongRef.from(it)?.songId }.toSet(),
+    starredAlbumIds = page.albums.map { it.id }.toSet(),
+    starredArtistIds = page.artists.map { it.id }.toSet()
+)
+
+internal fun applyStarMutation(
+    current: MusicServerState,
+    target: ServerStarTarget,
+    starred: Boolean
+): MusicServerState {
+    if (current.profileId != target.profileId) return current
+    val removeFromList = !starred && current.category == ServerLibraryCategory.STARRED
+    return when (target) {
+        is ServerStarTarget.Song -> current.copy(
+            starredSongIds = current.starredSongIds.withToggle(target.itemId, starred),
+            songs = if (removeFromList) current.songs.filterNot { ServerSongRef.from(it)?.songId == target.itemId } else current.songs
+        )
+        is ServerStarTarget.Album -> current.copy(
+            starredAlbumIds = current.starredAlbumIds.withToggle(target.itemId, starred),
+            albums = if (removeFromList) current.albums.filterNot { it.id == target.itemId } else current.albums
+        )
+        is ServerStarTarget.Artist -> current.copy(
+            starredArtistIds = current.starredArtistIds.withToggle(target.itemId, starred),
+            artists = if (removeFromList) current.artists.filterNot { it.id == target.itemId } else current.artists
+        )
+    }
+}
+
+private fun Set<String>.withToggle(id: String, present: Boolean): Set<String> =
+    if (present) this + id else this - id

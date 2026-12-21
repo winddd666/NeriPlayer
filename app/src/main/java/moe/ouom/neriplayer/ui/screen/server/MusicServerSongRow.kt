@@ -30,7 +30,10 @@ internal fun MusicServerSongRow(
     onAddToQueue: () -> Unit,
     onDownload: () -> Unit,
     offlineMode: Boolean = false,
-    downloadPresenceVersion: Int = 0
+    downloadPresenceVersion: Int = 0,
+    serverStarred: Boolean = false,
+    serverStarBusy: Boolean = false,
+    onToggleServerStar: (() -> Unit)? = null
 ) {
     val cover = rememberSongDisplayCoverUrl(song, resolveLocalFallback = false)
     PlaylistModernSongRow(
@@ -46,7 +49,9 @@ internal fun MusicServerSongRow(
             ServerAlbumSongMenu(
                 song = song, favorite = favorite, favoriteBusy = favoriteBusy, downloaded = downloaded,
                 onFavorite = onFavorite, onDownload = onDownload, onAddToPlaylist = onAddToPlaylist,
-                onPlayNext = onPlayNext, onAddToQueue = onAddToQueue
+                onPlayNext = onPlayNext, onAddToQueue = onAddToQueue,
+                serverStarred = serverStarred, serverStarBusy = serverStarBusy,
+                onToggleServerStar = onToggleServerStar
             )
         }
     }

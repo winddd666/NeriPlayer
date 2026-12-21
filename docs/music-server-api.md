@@ -176,6 +176,8 @@
 | getArtist | id | artist，artist.album[] | 指定歌手的专辑，不预取各专辑的歌曲 |
 | search3 | query；专辑：albumCount/albumOffset；单曲：songCount/songOffset；歌手：artistCount/artistOffset；其余两类 count=0 | searchResult3.album[]、song[] 或 artist[] | 提供分页仓库入口，页面的单曲目录使用空 query |
 | getSong | id | song | 读取服务器声明的音频元数据，forceRefresh 绕过进程缓存 |
+| getStarred2 | 无 | starred2.song[]、album[]、artist[] | 读取已标星单曲、专辑、歌手列表（ID3） |
+| star / unstar | id（单曲）、albumId（专辑）或 artistId（歌手） | 响应根 | 显式标星或取消标星，成功后失效进程内 starred 缓存 |
 | stream | id、format=raw | 二进制音频 | Media3 在线播放 |
 | download | id、format=raw | 二进制音频 | 原文件下载，遵循服务器下载权限 |
 | getCoverArt | id、size | 二进制图片 | Coil 与系统封面 |
@@ -362,7 +364,7 @@ fragment 的解析与认证：
 | 音频 | Media3 播放缓存，完整引用 + raw 表示 | 普通播放和预取共用，认证 salt 不改变缓存键 |
 | 图片 | Coil/系统封面链路，配置 + coverArt ID + 引用版本 | 请求固定 600 像素 |
 | 完整曲库 | SubsonicBrowseCache + PlatformPlaylistCacheRoomStore | 按 profile/revision 保存专辑、单曲、歌手三类完整快照，复用 24 小时 |
-| 普通分页与详情 | 同一缓存与 Room 存储 | 内存页最多 64 页/20000 项，持久记录最多 128 条/20000 项；分页、探索发现（`discover-*` 仅存内存）与专辑曲目 60 秒，歌手专辑 24 小时 |
+| 普通分页与详情 | 同一缓存与 Room 存储 | 内存页最多 64 页/20000 项，持久记录最多 128 条/20000 项；分页、探索发现（`discover-*` 仅存内存）、已标星（`starred` 仅存内存）与专辑曲目 60 秒，歌手专辑 24 小时 |
 | 搜索 | 页面筛选完整目录；仓库保留分页搜索 | 页面搜索不发额外请求，仓库搜索页只存内存 |
 | 音频元数据 | getSong / 曲目映射的短期缓存 | 最多 256 项，5 分钟，按配置 revision，forceRefresh 绕过 |
 | 歌词 | SubsonicLyricsCache，完整歌曲引用 + revision | 最多 32 首，非空成功 10 分钟，确定的空结果 60 秒 |

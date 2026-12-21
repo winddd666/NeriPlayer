@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Autorenew
@@ -808,10 +809,12 @@ internal fun serverSearchCategoryLabel(category: ServerLibraryCategory): Int = w
     ServerLibraryCategory.SONGS -> CoreCommonR.string.server_tab_songs
     ServerLibraryCategory.ALBUMS -> CoreCommonR.string.server_tab_albums
     ServerLibraryCategory.ARTISTS -> CoreCommonR.string.server_tab_artists
+    ServerLibraryCategory.STARRED -> CoreCommonR.string.server_tab_starred
 }
 
 private fun serverSearchCategoryIcon(category: ServerLibraryCategory): ImageVector = when (category) {
     ServerLibraryCategory.SONGS -> Icons.Outlined.MusicNote
     ServerLibraryCategory.ALBUMS -> Icons.Outlined.Album
     ServerLibraryCategory.ARTISTS -> Icons.Filled.AccountCircle
+    ServerLibraryCategory.STARRED -> Icons.Filled.Star
 }

@@ -11,12 +11,13 @@ import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.server.ServerSongRef
 
 enum class ServerLibraryCategory {
-    ALBUMS, SONGS, ARTISTS;
+    ALBUMS, SONGS, ARTISTS, STARRED;
 
     fun browseKind(query: String): String = when (this) {
         ALBUMS -> if (query.isBlank()) "albums" else "search-albums"
         SONGS -> if (query.isBlank()) "songs" else "search"
         ARTISTS -> if (query.isBlank()) "artists" else "search-artists"
+        STARRED -> "starred"
     }
 }
 
@@ -32,7 +33,7 @@ data class ServerBrowseKey(
     val value: String = "", val offset: Int = 0, val size: Int = 30
 ) {
     val cacheKey: String get() = "$profileId:$revision:$kind:${ServerSongRef.encode(value)}:$offset:$size"
-    val persistent: Boolean get() = !kind.startsWith("search") && !kind.startsWith("discover-")
+    val persistent: Boolean get() = !kind.startsWith("search") && !kind.startsWith("discover-") && kind != "starred"
     val isCatalog: Boolean get() = kind in SERVER_CATALOG_KINDS
     val freshnessMs: Long get() = if (isCatalog || kind == "artist") 86_400_000L else 60_000L
 }
@@ -75,6 +76,7 @@ class SubsonicBrowseCache(
     private val flights = mutableMapOf<ServerBrowseKey, Flight>()
     private class ArtistHeaders(val values: MutableMap<String, ServerArtist> = mutableMapOf(), var loaded: Boolean = false)
     private val savedArtistHeaders = mutableMapOf<Pair<String, Long>, ArtistHeaders>()
+    private val keyVersions = mutableMapOf<ServerBrowseKey, Long>()
     private var generation = 0L
     private val mutableUpdates = MutableStateFlow(0L)
     val updates: StateFlow<Long> = mutableUpdates.asStateFlow()
@@ -118,11 +120,12 @@ class SubsonicBrowseCache(
             if (!force) pages[key]?.takeIf { it.isFresh(now(), key.freshnessMs) }?.let { return it }
             (flights[key]?.takeUnless { it.result.isCancelled } ?: run {
                 val startedGeneration = generation
+                val startedKeyVersion = keyVersions[key] ?: 0L
                 Flight(requestScope.async(start = CoroutineStart.LAZY) {
                     val page = loader().copy(savedAtMs = now())
                     currentCoroutineContext().ensureActive()
                     mutex.withLock {
-                        if (generation == startedGeneration) {
+                        if (generation == startedGeneration && (keyVersions[key] ?: 0L) == startedKeyVersion) {
                             if (key.persistent) {
                                 try { store?.write(key, page) }
                                 catch (cancelled: CancellationException) { throw cancelled }
@@ -152,6 +155,13 @@ class SubsonicBrowseCache(
         }
     }
 
+    suspend fun invalidate(key: ServerBrowseKey) = mutex.withLock {
+        keyVersions[key] = (keyVersions[key] ?: 0L) + 1L
+        pages.remove(key)
+        flights.remove(key)
+        mutableUpdates.value++
+    }
+
     suspend fun retainProfiles(revisions: Map<String, Long>) = mutex.withLock {
         val removedPages = pages.keys.removeAll { revisions[it.profileId] != it.revision }
         val removedFlights = flights.keys.filter { revisions[it.profileId] != it.revision }
@@ -159,6 +169,7 @@ class SubsonicBrowseCache(
             flights.remove(it)?.result?.cancel()
         }
         val removedHeaders = savedArtistHeaders.keys.removeAll { (profileId, revision) -> revisions[profileId] != revision }
+        keyVersions.keys.removeAll { revisions[it.profileId] != it.revision }
         store?.retainProfiles(revisions)
         if (removedPages || removedFlights.isNotEmpty() || removedHeaders) mutableUpdates.value++
     }
@@ -169,6 +180,7 @@ class SubsonicBrowseCache(
         flights.clear()
         pages.clear()
         savedArtistHeaders.clear()
+        keyVersions.clear()
         if (clearStore) store?.clear()
         mutableUpdates.value++
     }
