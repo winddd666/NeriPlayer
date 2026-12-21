@@ -75,9 +75,10 @@ fun ServerAlbumDetailScreen(
     onBack: () -> Unit,
     onSongClick: (List<SongItem>, Int) -> Unit,
     offlineMode: Boolean = false,
-    vm: ServerAlbumDetailViewModel = viewModel()
+    vm: ServerAlbumDetailViewModel = viewModel(),
+    isPlaylist: Boolean = false
 ) {
-    LaunchedEffect(album) { vm.start(album) }
+    LaunchedEffect(album, isPlaylist) { vm.start(album, isPlaylist) }
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val resources = LocalResources.current
@@ -92,7 +93,7 @@ fun ServerAlbumDetailScreen(
     val autoKeyboard by AppContainer.settingsRepo.autoShowKeyboardFlow.collectAsStateWithLifecycle(false)
     val background by AppContainer.settingsRepo.backgroundImageUriFlow.collectAsStateWithLifecycle(null)
     val presenceVersion by GlobalDownloadManager.downloadPresenceVersion.collectAsStateWithLifecycle()
-    val sourceSongs = state.takeIf { it.album?.profileId == album.profileId && it.album.id == album.id }
+    val sourceSongs = state.takeIf { it.album?.profileId == album.profileId && it.album.id == album.id && it.isPlaylist == isPlaylist }
         ?.songs.orEmpty()
     val displaySnapshot by produceState<Pair<List<SongItem>, List<SongItem>>?>(
         null, sourceSongs, playlists, queue, currentSong
@@ -103,7 +104,7 @@ fun ServerAlbumDetailScreen(
         }
     }
     val allSongs = displaySnapshot?.takeIf { it.first === sourceSongs }?.second ?: sourceSongs
-    val location = serverAlbumDetailKey(album)
+    val location = serverAlbumDetailKey(album, isPlaylist)
     var showSearch by rememberSaveable(location) { mutableStateOf(false) }
     val inputState = rememberSaveable(location, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     val query = inputState.value.text
@@ -275,5 +276,5 @@ private fun serverAlbumSummary(durationMs: Long?, count: Int): String {
     return stringResource(CoreCommonR.string.local_artist_total_duration, duration, count)
 }
 
-internal fun serverAlbumDetailKey(album: ServerAlbum): String =
-    "server-album:${album.profileId.length}:${album.profileId}${album.id}"
+internal fun serverAlbumDetailKey(album: ServerAlbum, isPlaylist: Boolean = false): String =
+    "${if (isPlaylist) "server-playlist" else "server-album"}:${album.profileId.length}:${album.profileId}${album.id}"

@@ -97,6 +97,9 @@ import moe.ouom.neriplayer.ui.util.SAVED_TYPE_KEY
 import moe.ouom.neriplayer.ui.util.toSaveMap
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerAlbum as MusicServerAlbum
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerArtist as MusicServerArtist
+import moe.ouom.neriplayer.platform.subsonic.repository.ServerPlaylist as MusicServerPlaylist
+import moe.ouom.neriplayer.ui.screen.server.LocalServerPlaylistOpener
+import moe.ouom.neriplayer.ui.screen.server.ServerPlaylistDetailScreen
 import moe.ouom.neriplayer.ui.screen.server.album.ServerAlbumDetailScreen
 import moe.ouom.neriplayer.ui.screen.server.artist.ServerArtistDetailScreen
 import moe.ouom.neriplayer.ui.screen.server.artist.serverArtistDetailKey
@@ -160,6 +163,26 @@ sealed class LibrarySelectedItem : Parcelable {
             SAVED_TYPE_KEY to "serverArtist", "profileId" to profileId, "artistId" to artistId,
             "name" to name, "coverUrl" to coverUrl, "albumCount" to albumCount
         ).apply { fallbackCoverUrl?.let { put("fallbackCoverUrl", it) } }
+    }
+    @Parcelize
+    data class ServerPlaylist(
+        val profileId: String,
+        val playlistId: String,
+        val name: String,
+        val owner: String,
+        val coverUrl: String?,
+        val songCount: Int,
+        val durationSec: Long = 0L,
+        val isPublic: Boolean = false,
+        val comment: String? = null
+    ) : LibrarySelectedItem() {
+        fun summary() = MusicServerPlaylist(profileId, playlistId, name, owner, coverUrl, songCount, durationSec, isPublic, comment)
+
+        override fun saveState() = hashMapOf(
+            SAVED_TYPE_KEY to "serverPlaylist", "profileId" to profileId, "playlistId" to playlistId,
+            "name" to name, "owner" to owner, "coverUrl" to coverUrl, "songCount" to songCount,
+            "durationSec" to durationSec, "isPublic" to isPublic, "comment" to comment
+        )
     }
     @Parcelize
     data class Hot(val monthly: Boolean) : LibrarySelectedItem() {
@@ -501,10 +524,16 @@ internal fun LibraryHostScreen(
                                 )
                         ) {
                             libraryStateHolder.SaveableStateProvider("library_screen") {
-                                CompositionLocalProvider(LocalLocalLibraryBrowser provides localLibraryBrowser { item ->
-                                    captureLibraryScrollPosition(LibraryScrollSource.Local)
-                                    openLibrarySelectedItem(item)
-                                }) {
+                                CompositionLocalProvider(
+                                    LocalLocalLibraryBrowser provides localLibraryBrowser { item ->
+                                        captureLibraryScrollPosition(LibraryScrollSource.Local)
+                                        openLibrarySelectedItem(item)
+                                    },
+                                    LocalServerPlaylistOpener provides { playlist ->
+                                        skipDetailCloseAnimation = false
+                                        openLibrarySelectedItem(playlist.toLibrarySelectedItem())
+                                    }
+                                ) {
                                 LibraryScreen(
                             initialTab = selectedTab,
                             onTabChange = { selectedTab = it },
@@ -710,29 +739,22 @@ internal fun LibraryHostScreen(
                                 )
                             }
 
-                        is LibrarySelectedItem.ServerAlbum -> {
-                            ServerAlbumDetailScreen(
-                                album = current.summary(),
+                        is LibrarySelectedItem.ServerAlbum,
+                        is LibrarySelectedItem.ServerArtist,
+                        is LibrarySelectedItem.ServerPlaylist -> {
+                            LibraryServerDetailScene(
+                                current = current,
+                                stateHolder = libraryStateHolder,
                                 onBack = { closeSelectedDetail() },
                                 onSongClick = onSongClick,
+                                onOpenAlbum = { album ->
+                                    creatorParents = creatorParents + current
+                                    openLibrarySelectedItem(LibrarySelectedItem.ServerAlbum(
+                                        album.profileId, album.id, album.name, album.artist, album.coverUrl, album.songCount
+                                    ))
+                                },
                                 offlineMode = offlineMode
                             )
-                        }
-
-                        is LibrarySelectedItem.ServerArtist -> {
-                            libraryStateHolder.SaveableStateProvider(serverArtistDetailKey(current.summary())) {
-                                ServerArtistDetailScreen(
-                                    artist = current.summary(),
-                                    onBack = { closeSelectedDetail() },
-                                    onAlbumClick = { album ->
-                                        creatorParents = creatorParents + current
-                                        openLibrarySelectedItem(LibrarySelectedItem.ServerAlbum(
-                                            album.profileId, album.id, album.name, album.artist, album.coverUrl, album.songCount
-                                        ))
-                                    },
-                                    offlineMode = offlineMode
-                                )
-                            }
                         }
 
                         is LibrarySelectedItem.Hot -> {
@@ -910,5 +932,44 @@ internal fun LibraryHostScreen(
                 }
             }
         }
+    }
+}
+
+private fun MusicServerPlaylist.toLibrarySelectedItem(): LibrarySelectedItem.ServerPlaylist =
+    LibrarySelectedItem.ServerPlaylist(
+        profileId, id, name, owner, coverUrl, songCount, durationSec, isPublic, comment
+    )
+
+@Composable
+private fun LibraryServerDetailScene(
+    current: LibrarySelectedItem,
+    stateHolder: androidx.compose.runtime.saveable.SaveableStateHolder,
+    onBack: () -> Unit,
+    onSongClick: (List<SongItem>, Int) -> Unit,
+    onOpenAlbum: (MusicServerAlbum) -> Unit,
+    offlineMode: Boolean
+) {
+    when (current) {
+        is LibrarySelectedItem.ServerAlbum -> ServerAlbumDetailScreen(
+            album = current.summary(),
+            onBack = onBack,
+            onSongClick = onSongClick,
+            offlineMode = offlineMode
+        )
+        is LibrarySelectedItem.ServerArtist -> stateHolder.SaveableStateProvider(serverArtistDetailKey(current.summary())) {
+            ServerArtistDetailScreen(
+                artist = current.summary(),
+                onBack = onBack,
+                onAlbumClick = onOpenAlbum,
+                offlineMode = offlineMode
+            )
+        }
+        is LibrarySelectedItem.ServerPlaylist -> ServerPlaylistDetailScreen(
+            playlist = current.summary(),
+            onBack = onBack,
+            onSongClick = onSongClick,
+            offlineMode = offlineMode
+        )
+        else -> Unit
     }
 }

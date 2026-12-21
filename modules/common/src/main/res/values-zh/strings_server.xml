@@ -75,4 +75,7 @@
     <string name="server_explore_shuffle">换一批</string>
     <string name="server_explore_random_desc">从服务器曲库随机抽取 %1$d 首单曲</string>
     <string name="server_explore_history_note">最近播放与常听专辑来自服务器的播放记录。</string>
+    <string name="server_tab_playlists">歌单</string>
+    <string name="server_search_playlists_hint">搜索歌单或创建者</string>
+    <string name="server_playlists_empty">此服务器暂无歌单</string>
 </resources>

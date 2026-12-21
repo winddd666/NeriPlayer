@@ -11,12 +11,13 @@ import moe.ouom.neriplayer.data.model.SongItem
 import moe.ouom.neriplayer.data.model.server.ServerSongRef
 
 enum class ServerLibraryCategory {
-    ALBUMS, SONGS, ARTISTS;
+    ALBUMS, SONGS, ARTISTS, PLAYLISTS;
 
     fun browseKind(query: String): String = when (this) {
         ALBUMS -> if (query.isBlank()) "albums" else "search-albums"
         SONGS -> if (query.isBlank()) "songs" else "search"
         ARTISTS -> if (query.isBlank()) "artists" else "search-artists"
+        PLAYLISTS -> "playlists"
     }
 }
 
@@ -32,7 +33,8 @@ data class ServerBrowseKey(
     val value: String = "", val offset: Int = 0, val size: Int = 30
 ) {
     val cacheKey: String get() = "$profileId:$revision:$kind:${ServerSongRef.encode(value)}:$offset:$size"
-    val persistent: Boolean get() = !kind.startsWith("search") && !kind.startsWith("discover-")
+    val persistent: Boolean get() = !kind.startsWith("search") && !kind.startsWith("discover-") &&
+        kind != "playlists" && kind != "playlist"
     val isCatalog: Boolean get() = kind in SERVER_CATALOG_KINDS
     val freshnessMs: Long get() = if (isCatalog || kind == "artist") 86_400_000L else 60_000L
 }
@@ -45,7 +47,8 @@ data class ServerBrowsePage(
     val savedAtMs: Long = 0L,
     val hasMore: Boolean = false,
     val artists: List<ServerArtist> = emptyList(),
-    val artistArtwork: Map<String, String>? = null
+    val artistArtwork: Map<String, String>? = null,
+    val playlists: List<ServerPlaylist> = emptyList()
 ) {
     fun isFresh(nowMs: Long, freshnessMs: Long = 60_000L): Boolean = nowMs - savedAtMs in 0 until freshnessMs
 }

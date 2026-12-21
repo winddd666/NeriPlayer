@@ -10,9 +10,14 @@ internal class SubsonicCoverProjection(private val projectUrl: (String?) -> Stri
         }
         val songs = source.songs.map(::song)
         val artists = source.artists.map(::artist)
+        val playlists = source.playlists.map { playlist ->
+            val cover = cover(playlist.coverUrl)
+            if (cover == playlist.coverUrl) playlist else playlist.copy(coverUrl = cover)
+        }
         val artwork = source.artistArtwork?.mapValues { (_, raw) -> cover(raw) ?: raw }
-        if (albums == source.albums && songs == source.songs && artists == source.artists && artwork == source.artistArtwork) return source
-        return source.copy(albums = albums, songs = songs, artists = artists, artistArtwork = artwork)
+        if (albums == source.albums && songs == source.songs && artists == source.artists &&
+            playlists == source.playlists && artwork == source.artistArtwork) return source
+        return source.copy(albums = albums, songs = songs, artists = artists, playlists = playlists, artistArtwork = artwork)
     }
 
     fun artist(source: ServerArtist): ServerArtist {

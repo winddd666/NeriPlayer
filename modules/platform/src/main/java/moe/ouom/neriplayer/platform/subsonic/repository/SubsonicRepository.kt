@@ -34,6 +34,18 @@ data class ServerArtist(val profileId: String, val id: String, val name: String,
     val imageUrl: String? get() = coverUrl ?: fallbackCoverUrl
 }
 
+data class ServerPlaylist(
+    val profileId: String,
+    val id: String,
+    val name: String,
+    val owner: String,
+    val coverUrl: String?,
+    val songCount: Int,
+    val durationSec: Long = 0L,
+    val isPublic: Boolean = false,
+    val comment: String? = null
+)
+
 private const val TAG = "NERI-SubsonicRepo"
 
 /** Minimal album/search/playback adapter using the application's existing song and lyric models. */
@@ -65,12 +77,18 @@ class SubsonicRepository(val accounts: SubsonicAccounts, private val client: Sub
             albumId ?: query.trim(), offset, size)
     }
 
-    fun catalogKey(profileId: String, category: ServerLibraryCategory): ServerBrowseKey =
-        browseKey(profileId, size = CATALOG_PAGE_SIZE, category = category).copy(kind = when (category) {
-            ServerLibraryCategory.ALBUMS -> "catalog-albums"
-            ServerLibraryCategory.SONGS -> "catalog-songs"
-            ServerLibraryCategory.ARTISTS -> "catalog-artists"
-        })
+    fun catalogKey(profileId: String, category: ServerLibraryCategory): ServerBrowseKey = when (category) {
+        ServerLibraryCategory.PLAYLISTS -> playlistsKey(profileId)
+        ServerLibraryCategory.ALBUMS -> browseKey(profileId, size = CATALOG_PAGE_SIZE, category = category).copy(kind = "catalog-albums")
+        ServerLibraryCategory.SONGS -> browseKey(profileId, size = CATALOG_PAGE_SIZE, category = category).copy(kind = "catalog-songs")
+        ServerLibraryCategory.ARTISTS -> browseKey(profileId, size = CATALOG_PAGE_SIZE, category = category).copy(kind = "catalog-artists")
+    }
+
+    fun playlistsKey(profileId: String): ServerBrowseKey =
+        browseKey(profileId, size = 0, category = ServerLibraryCategory.PLAYLISTS).copy(kind = "playlists")
+
+    fun playlistKey(profileId: String, playlistId: String): ServerBrowseKey =
+        browseKey(profileId, size = 0).copy(kind = "playlist", value = playlistId)
 
     fun artistAlbumsKey(profileId: String, artistId: String): ServerBrowseKey =
         browseKey(profileId, size = CATALOG_PAGE_SIZE).copy(kind = "artist", value = artistId)
@@ -103,6 +121,7 @@ class SubsonicRepository(val accounts: SubsonicAccounts, private val client: Sub
                     ServerBrowsePage(songs = songs, artistArtwork = artwork)
                 }
                 ServerLibraryCategory.ARTISTS -> ServerBrowsePage(artists = fetchArtists(profileId))
+                ServerLibraryCategory.PLAYLISTS -> ServerBrowsePage(playlists = fetchPlaylists(profileId))
             }
             requireRevision(key)
             NPLogger.i(TAG, "服务器目录加载完成: category=$category, force=$refresh, albums=${page.albums.size}, songs=${page.songs.size}, artists=${page.artists.size}")
@@ -154,6 +173,8 @@ class SubsonicRepository(val accounts: SubsonicAccounts, private val client: Sub
         val result = browseCache.fetch(key, force || legacyArtwork) {
             val page = when (key.kind) {
                 "album" -> ServerBrowsePage(songs = fetchAlbumSongs(key.profileId, key.value))
+                "playlist" -> ServerBrowsePage(songs = fetchPlaylistSongs(key.profileId, key.value))
+                "playlists" -> ServerBrowsePage(playlists = fetchPlaylists(key.profileId))
                 "search", "songs" -> fetchSearch(key.profileId, key.value, key.offset, key.size)
                 "search-albums" -> fetchAlbumSearch(key.profileId, key.value, key.offset, key.size).let {
                     ServerBrowsePage(albums = it, hasMore = it.size == key.size)
@@ -233,6 +254,20 @@ class SubsonicRepository(val accounts: SubsonicAccounts, private val client: Sub
     private suspend fun fetchAlbumSongs(profileId: String, albumId: String): List<SongItem> =
         call(profileId, "getAlbum", mapOf("id" to albumId)).requiredEntity("album", albumId)
             .collectionRows("song").map { mapSong(profileId, it) }
+
+    suspend fun playlists(profileId: String, force: Boolean = false): List<ServerPlaylist> =
+        catalog(profileId, ServerLibraryCategory.PLAYLISTS, force).playlists
+
+    suspend fun playlistSongs(profileId: String, playlistId: String, force: Boolean = false): List<SongItem> =
+        browse(playlistKey(profileId, playlistId), force).songs
+
+    private suspend fun fetchPlaylists(profileId: String): List<ServerPlaylist> =
+        call(profileId, "getPlaylists").requiredCollection("playlists")
+            .collectionRows("playlist").map { mapPlaylist(profileId, it) }.distinctBy { it.id }
+
+    private suspend fun fetchPlaylistSongs(profileId: String, playlistId: String): List<SongItem> =
+        call(profileId, "getPlaylist", mapOf("id" to playlistId)).requiredEntity("playlist", playlistId)
+            .collectionRows("entry").map { mapSong(profileId, it) }
 
     suspend fun search(profileId: String, query: String, offset: Int, size: Int = 30): List<SongItem> =
         browse(browseKey(profileId, query = query, offset = offset, size = size,
@@ -469,6 +504,21 @@ class SubsonicRepository(val accounts: SubsonicAccounts, private val client: Sub
         return ServerArtist(profileId, id, json.optString("name", id),
             cover(profileId, json) ?: publicArtistImageUrl(json.opt("artistImageUrl") as? String),
             json.optInt("albumCount").coerceAtLeast(0))
+    }
+
+    private fun mapPlaylist(profileId: String, json: JSONObject): ServerPlaylist {
+        val id = json.getString("id")
+        return ServerPlaylist(
+            profileId = profileId,
+            id = id,
+            name = json.optString("name", id),
+            owner = json.optString("owner"),
+            coverUrl = cover(profileId, json),
+            songCount = json.optInt("songCount").coerceAtLeast(0),
+            durationSec = json.optLong("duration", 0L).coerceAtLeast(0L),
+            isPublic = json.optBoolean("public", false),
+            comment = json.optString("comment").takeIf { it.isNotBlank() && it != "null" }
+        )
     }
 
     private fun cover(profileId: String, json: JSONObject): String? =

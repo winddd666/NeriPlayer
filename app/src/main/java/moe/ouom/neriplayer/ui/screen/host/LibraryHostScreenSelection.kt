@@ -185,6 +185,7 @@ private val librarySelectedItemRestorers: Map<String, (Map<String, Any?>) -> Lib
     "localImport" to { LibrarySelectedItem.LocalImport },
     "serverAlbum" to ::restoreServerAlbumItem,
     "serverArtist" to ::restoreServerArtistItem,
+    "serverPlaylist" to ::restoreServerPlaylistItem,
     "hot" to { saved -> LibrarySelectedItem.Hot(saved["monthly"] == true) },
     "neteaseAlbum" to { saved -> restoreAlbumSummary(saved.savedMap("album"))?.let(LibrarySelectedItem::NeteaseAlbum) },
     "neteaseCloud" to { LibrarySelectedItem.NeteaseCloud },
@@ -212,6 +213,22 @@ private fun restoreServerArtistItem(saved: Map<String, Any?>): LibrarySelectedIt
     return LibrarySelectedItem.ServerArtist(
         profileId, artistId, saved.savedString("name").orEmpty(), saved.savedString("coverUrl"),
         saved.savedNumber("albumCount")?.toInt()?.coerceAtLeast(0) ?: 0, saved.savedString("fallbackCoverUrl")
+    )
+}
+
+private fun restoreServerPlaylistItem(saved: Map<String, Any?>): LibrarySelectedItem? {
+    val profileId = saved.savedNonBlankString("profileId") ?: return null
+    val playlistId = saved.savedNonBlankString("playlistId") ?: return null
+    return LibrarySelectedItem.ServerPlaylist(
+        profileId = profileId,
+        playlistId = playlistId,
+        name = saved.savedString("name").orEmpty(),
+        owner = saved.savedString("owner").orEmpty(),
+        coverUrl = saved.savedString("coverUrl"),
+        songCount = saved.savedNumber("songCount")?.toInt()?.coerceAtLeast(0) ?: 0,
+        durationSec = saved.savedNumber("durationSec")?.toLong()?.coerceAtLeast(0L) ?: 0L,
+        isPublic = saved["isPublic"] as? Boolean ?: false,
+        comment = saved.savedString("comment")
     )
 }
 

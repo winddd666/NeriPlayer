@@ -330,7 +330,8 @@ class SubsonicArtistArtworkTest {
         val first = repository(SubsonicBrowseCache(store, backgroundScope, now = { 200L })) {
             error("Preparing complete cache keys must not request metadata")
         }
-        val keys = ServerLibraryCategory.entries.map { first.catalogKey(profile.id, it) } +
+        val persistentCategories = ServerLibraryCategory.entries.filter { first.catalogKey(profile.id, it).persistent }
+        val keys = persistentCategories.map { first.catalogKey(profile.id, it) } +
             first.browseKey(profile.id, albumId = "album") + first.artistAlbumsKey(profile.id, artistId)
         keys.forEach { store.pages[it] = old }
         var requests = 0
@@ -339,7 +340,7 @@ class SubsonicArtistArtworkTest {
             coverUrls = legacy.entries.associate { it.value to portable.getValue(it.key) }) {
             requests++; error("Fresh complete legacy covers must not force a refresh")
         }
-        for (category in ServerLibraryCategory.entries) assertEquals(expected, reopened.catalog(profile.id, category))
+        for (category in persistentCategories) assertEquals(expected, reopened.catalog(profile.id, category))
         assertEquals(expected, reopened.browse(first.browseKey(profile.id, albumId = "album")))
         assertEquals(expected, reopened.artistAlbums(profile.id, artistId))
         keys.forEach { assertEquals(expected, reopened.cached(it)) }

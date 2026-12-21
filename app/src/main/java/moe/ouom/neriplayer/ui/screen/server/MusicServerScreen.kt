@@ -82,6 +82,7 @@ fun MusicServerScreen(
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
+    val openPlaylist = LocalServerPlaylistOpener.current
     val repository = remember(context) { LocalPlaylistRepository.getInstance(context) }
     val playlists by repository.playlists.collectAsStateWithLifecycle()
     val displaySnapshot by produceState<Pair<List<SongItem>, List<SongItem>>?>(
@@ -267,6 +268,7 @@ fun MusicServerScreen(
                                 ServerLibraryCategory.ALBUMS -> CoreCommonR.string.server_search_albums_hint
                                 ServerLibraryCategory.SONGS -> CoreCommonR.string.server_search_songs_hint
                                 ServerLibraryCategory.ARTISTS -> CoreCommonR.string.server_search_artists_hint
+                                ServerLibraryCategory.PLAYLISTS -> CoreCommonR.string.server_search_playlists_hint
                             }),
                             onQueryChange = vm::editQuery,
                             onSearch = { vm.search(state.inputQuery); keyboard?.hide() },
@@ -315,14 +317,22 @@ fun MusicServerScreen(
                         ServerLibraryCategory.ARTISTS -> items(state.artists, key = { "artist:${it.id}" }) { artist ->
                             ServerArtistRow(artist, offlineMode = offlineMode) { onArtistClick(artist) }
                         }
+                        ServerLibraryCategory.PLAYLISTS -> items(state.playlists, key = { "playlist:${it.id}" }) { playlist ->
+                            ServerPlaylistRow(playlist, offlineMode = offlineMode) { openPlaylist?.invoke(playlist) }
+                        }
                     }
                     val empty = when (state.category) {
                         ServerLibraryCategory.ALBUMS -> state.albums.isEmpty()
                         ServerLibraryCategory.SONGS -> songs.isEmpty()
                         ServerLibraryCategory.ARTISTS -> state.artists.isEmpty()
+                        ServerLibraryCategory.PLAYLISTS -> state.playlists.isEmpty()
                     }
                     if (!state.loading && state.error == null && empty) item(key = "empty") {
-                        ServerBrowseMessage(stringResource(CoreCommonR.string.server_no_results))
+                        ServerBrowseMessage(stringResource(
+                            if (state.category == ServerLibraryCategory.PLAYLISTS && state.query.isBlank())
+                                CoreCommonR.string.server_playlists_empty
+                            else CoreCommonR.string.server_no_results
+                        ))
                     }
                 }
             }
@@ -334,25 +344,39 @@ fun MusicServerScreen(
         BatchDownloadManagerSheet(downloadTasks = tasks, onDismiss = { showDownloadManager = false })
     }
     exportSongs?.takeIf { it.isNotEmpty() }?.let { snapshot ->
-        PlaylistExportSheet(
-            title = stringResource(CoreCommonR.string.playlist_add_to),
-            playlists = playlists.filterNot { LocalFilesPlaylist.isSystemPlaylist(it, context) }, selectedCount = snapshot.size,
-            onDismissRequest = { exportSongs = null }, createActionLabel = stringResource(CoreCommonR.string.playlist_create_and_add),
-            confirmationTitle = stringResource(CoreCommonR.string.server_add_playlist_confirm_title),
-            confirmationMessage = { name -> resources.getQuantityString(
-                CoreCommonR.plurals.server_add_playlist_confirm_message, snapshot.size, snapshot.size, name
-            ) },
-            confirmActionLabel = stringResource(CoreCommonR.string.server_add_playlist_confirm_action),
-            onCreateAndExport = { name -> scope.launchLocalPlaylistMutation(
-                operation = "createPlaylistFromServer",
-                onResult = { scope.showPlaylistBatchExportCreatedResult(context, snackbar, repository, it) }
-            ) { repository.createPlaylistWithSongs(name, snapshot) } },
-            onExportToPlaylist = { playlist -> scope.launchLocalPlaylistMutation(
-                operation = "addServerSongsToPlaylist",
-                onResult = { scope.showPlaylistBatchExportAddedResult(context, snackbar, repository, playlist.id, playlist.name, it) }
-            ) { repository.addSongsToPlaylistWithResult(playlist.id, snapshot) } }
-        )
+        ServerPlaylistExportHost(snapshot, playlists, repository, snackbar, scope, onDismiss = { exportSongs = null })
     }
+}
+
+@Composable
+private fun ServerPlaylistExportHost(
+    snapshot: List<SongItem>,
+    playlists: List<moe.ouom.neriplayer.data.model.playlist.LocalPlaylist>,
+    repository: LocalPlaylistRepository,
+    snackbar: SnackbarHostState,
+    scope: kotlinx.coroutines.CoroutineScope,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    PlaylistExportSheet(
+        title = stringResource(CoreCommonR.string.playlist_add_to),
+        playlists = playlists.filterNot { LocalFilesPlaylist.isSystemPlaylist(it, context) }, selectedCount = snapshot.size,
+        onDismissRequest = onDismiss, createActionLabel = stringResource(CoreCommonR.string.playlist_create_and_add),
+        confirmationTitle = stringResource(CoreCommonR.string.server_add_playlist_confirm_title),
+        confirmationMessage = { name -> resources.getQuantityString(
+            CoreCommonR.plurals.server_add_playlist_confirm_message, snapshot.size, snapshot.size, name
+        ) },
+        confirmActionLabel = stringResource(CoreCommonR.string.server_add_playlist_confirm_action),
+        onCreateAndExport = { name -> scope.launchLocalPlaylistMutation(
+            operation = "createPlaylistFromServer",
+            onResult = { scope.showPlaylistBatchExportCreatedResult(context, snackbar, repository, it) }
+        ) { repository.createPlaylistWithSongs(name, snapshot) } },
+        onExportToPlaylist = { playlist -> scope.launchLocalPlaylistMutation(
+            operation = "addServerSongsToPlaylist",
+            onResult = { scope.showPlaylistBatchExportAddedResult(context, snackbar, repository, playlist.id, playlist.name, it) }
+        ) { repository.addSongsToPlaylistWithResult(playlist.id, snapshot) } }
+    )
 }
 
 @Composable
@@ -372,7 +396,16 @@ fun MusicServerEntry() {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     val selectedAlbum = entry.album
                     val selectedArtist = entry.artist
-                    if (selectedAlbum != null) {
+                    val selectedPlaylist = entry.playlist
+                    if (selectedPlaylist != null) {
+                        BackHandler(onBack = entry::back)
+                        CompositionLocalProvider(LocalMiniPlayerHeight provides 0.dp) {
+                            Box(Modifier.navigationBarsPadding()) {
+                                ServerPlaylistDetailScreen(selectedPlaylist, onBack = entry::back,
+                                    onSongClick = { songs, index -> PlayerManager.playPlaylist(songs, index) })
+                            }
+                        }
+                    } else if (selectedAlbum != null) {
                         BackHandler(onBack = entry::back)
                         CompositionLocalProvider(LocalMiniPlayerHeight provides 0.dp) {
                             Box(Modifier.navigationBarsPadding()) {
@@ -395,9 +428,11 @@ fun MusicServerEntry() {
                                 Icon(Icons.Outlined.Close, stringResource(CoreCommonR.string.server_close))
                             }
                         }
-                        MusicServerScreen(onAlbumClick = { entry.album = it },
-                            onArtistClick = { entry.artist = it },
-                            modifier = Modifier.weight(1f), bottomContentPadding = 0.dp)
+                        CompositionLocalProvider(LocalServerPlaylistOpener provides { entry.playlist = it }) {
+                            MusicServerScreen(onAlbumClick = { entry.album = it },
+                                onArtistClick = { entry.artist = it },
+                                modifier = Modifier.weight(1f), bottomContentPadding = 0.dp)
+                        }
                     }
                 }
             }

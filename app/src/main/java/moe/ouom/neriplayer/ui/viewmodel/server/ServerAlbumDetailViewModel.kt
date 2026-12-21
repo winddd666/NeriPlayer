@@ -20,7 +20,8 @@ data class ServerAlbumDetailState(
     val revision: Long? = null,
     val songs: List<SongItem> = emptyList(),
     val loading: Boolean = false,
-    val error: Int? = null
+    val error: Int? = null,
+    val isPlaylist: Boolean = false
 )
 
 class ServerAlbumDetailViewModel(
@@ -35,15 +36,16 @@ class ServerAlbumDetailViewModel(
 
     init { loadAccounts() }
 
-    fun start(album: ServerAlbum) {
+    fun start(album: ServerAlbum, isPlaylist: Boolean = false) {
         val current = state.value.album
-        val sameAlbum = current?.profileId == album.profileId && current.id == album.id
+        val sameAlbum = current?.profileId == album.profileId && current.id == album.id &&
+            state.value.isPlaylist == isPlaylist
         if (sameAlbum) {
             mutableState.value = state.value.copy(album = album)
         } else {
             request?.cancel()
             version++
-            mutableState.value = ServerAlbumDetailState(album = album, loading = true)
+            mutableState.value = ServerAlbumDetailState(album = album, loading = true, isPlaylist = isPlaylist)
         }
         if (accountsReady) {
             if (!sameAlbum || request?.isActive != true) load(force = false)
@@ -107,9 +109,11 @@ class ServerAlbumDetailViewModel(
         request?.cancel()
         val requestVersion = ++version
         mutableState.value = state.value.copy(revision = revision, loading = true, error = null)
+        val isPlaylist = state.value.isPlaylist
         request = viewModelScope.launch {
             try {
-                val key = repository.browseKey(album.profileId, albumId = album.id)
+                val key = if (isPlaylist) repository.playlistKey(album.profileId, album.id)
+                    else repository.browseKey(album.profileId, albumId = album.id)
                 // 过期快照仍可离线浏览，等待服务器响应期间保留已有曲目
                 val cached = repository.cached(key)
                 if (!isCurrent(requestVersion, album, revision)) return@launch

@@ -10,6 +10,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerAlbum
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerArtist
+import moe.ouom.neriplayer.platform.subsonic.repository.ServerPlaylist
 import moe.ouom.neriplayer.ui.util.savedNonBlankString
 import moe.ouom.neriplayer.ui.util.savedNumber
 import moe.ouom.neriplayer.ui.util.savedString
@@ -43,16 +44,19 @@ internal val serverAlbumSummarySaver = mapSaver<ServerAlbum?>(
 internal class MusicServerEntryState(
     openedState: MutableState<Boolean>,
     albumState: MutableState<ServerAlbum?>,
-    artistState: MutableState<ServerArtist?>
+    artistState: MutableState<ServerArtist?>,
+    playlistState: MutableState<ServerPlaylist?>
 ) {
     var opened by openedState
     var album by albumState
     var artist by artistState
+    var playlist by playlistState
 
-    fun close() { opened = false; album = null; artist = null }
+    fun close() { opened = false; album = null; artist = null; playlist = null }
 
     fun back() {
         when {
+            playlist != null -> playlist = null
             album != null -> album = null
             artist != null -> artist = null
             else -> close()
@@ -65,5 +69,6 @@ internal fun rememberMusicServerEntryState(): MusicServerEntryState {
     val opened = rememberSaveable { mutableStateOf(false) }
     val album = rememberSaveable(stateSaver = serverAlbumSummarySaver) { mutableStateOf<ServerAlbum?>(null) }
     val artist = rememberSaveable(stateSaver = serverArtistSummarySaver) { mutableStateOf<ServerArtist?>(null) }
-    return remember(opened, album, artist) { MusicServerEntryState(opened, album, artist) }
+    val playlist = rememberSaveable(stateSaver = serverPlaylistSummarySaver) { mutableStateOf<ServerPlaylist?>(null) }
+    return remember(opened, album, artist, playlist) { MusicServerEntryState(opened, album, artist, playlist) }
 }

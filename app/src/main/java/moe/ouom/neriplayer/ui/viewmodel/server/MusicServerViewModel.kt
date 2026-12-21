@@ -17,6 +17,7 @@ import moe.ouom.neriplayer.platform.subsonic.repository.ServerArtist
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerBrowsePage
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerBrowseKey
 import moe.ouom.neriplayer.platform.subsonic.repository.ServerLibraryCategory
+import moe.ouom.neriplayer.platform.subsonic.repository.ServerPlaylist
 import moe.ouom.neriplayer.platform.subsonic.repository.SubsonicRepository
 import moe.ouom.neriplayer.common.R as CoreCommonR
 
@@ -31,6 +32,7 @@ data class MusicServerState(
     val albums: List<ServerAlbum> = emptyList(),
     val songs: List<SongItem> = emptyList(),
     val artists: List<ServerArtist> = emptyList(),
+    val playlists: List<ServerPlaylist> = emptyList(),
     val loading: Boolean = false,
     val hasMore: Boolean = false,
     val error: Int? = null,
@@ -80,11 +82,13 @@ internal fun musicServerListItemKeys(
         }
         ServerLibraryCategory.ALBUMS -> state.albums.forEach { add("album:${it.id}") }
         ServerLibraryCategory.ARTISTS -> state.artists.forEach { add("artist:${it.id}") }
+        ServerLibraryCategory.PLAYLISTS -> state.playlists.forEach { add("playlist:${it.id}") }
     }
     val empty = when (state.category) {
         ServerLibraryCategory.ALBUMS -> state.albums.isEmpty()
         ServerLibraryCategory.SONGS -> songKeys.isEmpty()
         ServerLibraryCategory.ARTISTS -> state.artists.isEmpty()
+        ServerLibraryCategory.PLAYLISTS -> state.playlists.isEmpty()
     }
     if (!state.loading && state.error == null && empty) add("empty")
 }
@@ -316,6 +320,7 @@ class MusicServerViewModel(
             albums = page.albums.filter { matches(it.name, it.artist) },
             songs = page.songs.filter { current.album != null || matches(it.name, it.artist, it.album) },
             artists = page.artists.filter { matches(it.name) },
+            playlists = page.playlists.filter { matches(it.name, it.owner) },
             hasMore = false, savedAtMs = page.savedAtMs, loaded = true
         )
     }
