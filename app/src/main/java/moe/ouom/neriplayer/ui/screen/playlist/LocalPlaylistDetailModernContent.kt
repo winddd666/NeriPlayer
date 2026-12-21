@@ -138,6 +138,7 @@ import moe.ouom.neriplayer.ui.screen.playlist.detail.PlaylistModernDetailFrame
 import moe.ouom.neriplayer.ui.screen.playlist.detail.PlaylistModernDetailHeader
 import moe.ouom.neriplayer.ui.screen.playlist.detail.PlaylistModernDetailSearch
 import moe.ouom.neriplayer.ui.screen.playlist.detail.PlaylistModernSongRow
+import moe.ouom.neriplayer.ui.screen.server.FavoritesServerStarSyncAction
 import moe.ouom.neriplayer.R as AppR
 
 
@@ -333,6 +334,7 @@ internal fun LocalPlaylistDetailModernContent(
                     )
                 }
                 if (isFavorites) {
+                    FavoritesServerStarSyncAction(playlist.songs, snackbarHostState)
                     HapticIconButton(
                         onClick = { requestNeteaseSync() },
                         enabled = !syncInProgress

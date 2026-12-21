@@ -82,4 +82,12 @@
     <string name="server_star_remove">Unstar on server</string>
     <string name="server_star_added">Starred on server</string>
     <string name="server_star_removed">Removed star on server</string>
+    <string name="server_star_sync_action">Sync to music server stars</string>
+    <string name="server_star_sync_up_to_date">Server stars are up to date (%1$d)</string>
+    <string name="server_star_sync_added">Starred %1$d</string>
+    <string name="server_star_sync_already">%1$d already starred</string>
+    <string name="server_star_sync_skipped">%1$d skipped</string>
+    <string name="server_star_sync_pending">%1$d paused for retry</string>
+    <string name="server_star_sync_failed_servers">%1$d server(s) incomplete</string>
+    <string name="server_star_sync_failed">Could not sync server stars. Please retry.</string>
 </resources>

@@ -281,6 +281,21 @@ class SubsonicRepository(val accounts: SubsonicAccounts, private val client: Sub
         browseCache.invalidate(key)
     }
 
+    /** Additive diff-only sync from local favorite songs to Subsonic starred tracks (never unstars). */
+    suspend fun syncStarredSongs(songs: List<SongItem>): SubsonicStarredSyncResult =
+        syncServerStarredSongs(
+            songs = songs,
+            loadAccounts = accounts::load,
+            hasProfile = { accounts.profile(it) != null },
+            fetchStarredIds = { profileId ->
+                starred(profileId, force = true).songs.mapNotNull { ServerSongRef.from(it)?.songId }.toSet()
+            },
+            starSong = { profileId, songId -> call(profileId, "star", mapOf("id" to songId)) },
+            invalidateStarred = { profileId ->
+                if (accounts.profile(profileId) != null) browseCache.invalidate(starredKey(profileId))
+            }
+        )
+
     private suspend fun fetchStarred(profileId: String): ServerBrowsePage {
         val container = call(profileId, "getStarred2").requiredCollection("starred2")
         val songRows = container.collectionRows("song")

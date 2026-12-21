@@ -82,4 +82,12 @@
     <string name="server_star_remove">取消服务器标星</string>
     <string name="server_star_added">已在服务器标星</string>
     <string name="server_star_removed">已取消服务器标星</string>
+    <string name="server_star_sync_action">同步到音乐服务器标星</string>
+    <string name="server_star_sync_up_to_date">服务器标星已是最新（%1$d 首）</string>
+    <string name="server_star_sync_added">已同步标星 %1$d 首</string>
+    <string name="server_star_sync_already">已标星 %1$d 首</string>
+    <string name="server_star_sync_skipped">跳过 %1$d 首</string>
+    <string name="server_star_sync_pending">暂停 %1$d 首待重试</string>
+    <string name="server_star_sync_failed_servers">%1$d 个服务器未完成</string>
+    <string name="server_star_sync_failed">同步服务器标星失败，请稍后重试</string>
 </resources>

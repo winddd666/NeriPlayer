@@ -177,7 +177,7 @@
 | search3 | query；专辑：albumCount/albumOffset；单曲：songCount/songOffset；歌手：artistCount/artistOffset；其余两类 count=0 | searchResult3.album[]、song[] 或 artist[] | 提供分页仓库入口，页面的单曲目录使用空 query |
 | getSong | id | song | 读取服务器声明的音频元数据，forceRefresh 绕过进程缓存 |
 | getStarred2 | 无 | starred2.song[]、album[]、artist[] | 读取已标星单曲、专辑、歌手列表（ID3） |
-| star / unstar | id（单曲）、albumId（专辑）或 artistId（歌手） | 响应根 | 显式标星或取消标星，成功后失效进程内 starred 缓存 |
+| star / unstar | id（单曲）、albumId（专辑）或 artistId（歌手） | 响应根 | 显式标星或取消标星，成功后失效进程内 starred 缓存；本地「我喜欢的音乐」显式同步仅按 `getStarred2` 差集增量调用 `star`，只增不删，404/70 单条跳过，限流/权限/网络异常暂停当前服务器剩余曲目 |
 | stream | id、format=raw | 二进制音频 | Media3 在线播放 |
 | download | id、format=raw | 二进制音频 | 原文件下载，遵循服务器下载权限 |
 | getCoverArt | id、size | 二进制图片 | Coil 与系统封面 |
